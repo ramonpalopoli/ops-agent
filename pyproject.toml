@@ -1,0 +1,52 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ops-agent"
+version = "0.1.0"
+description = "An LLM agent that turns natural-language requests into audited, permission-gated actions on business systems — via Anthropic tool use and MCP."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "Ramon Palopoli" }]
+keywords = ["ai-agent", "llm", "tool-use", "mcp", "anthropic", "fastapi", "revops"]
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "License :: OSI Approved :: MIT License",
+  "Topic :: Software Development :: Libraries",
+]
+dependencies = [
+  "anthropic>=0.40",
+  "fastapi>=0.110",
+  "uvicorn>=0.29",
+  "pydantic>=2.6",
+  "pydantic-settings>=2.2",
+  "mcp>=1.2",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "httpx>=0.27", "ruff>=0.4", "pip-audit>=2.7"]
+
+[project.scripts]
+ops-agent = "ops_agent.cli:main"
+ops-agent-mcp = "ops_agent.mcp_server:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "S"]
+# S101: assert is expected in tests; S608: no string-built SQL exists but ruff flags f-strings near SQL keywords
+# B008: FastAPI's Depends() in defaults is the idiomatic pattern
+ignore = ["B008"]
+per-file-ignores = { "tests/*" = ["S101", "E501"], "evals/*" = ["S101"] }
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]

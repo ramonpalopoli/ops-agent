@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "ops-agent": {
+      "command": "ops-agent-mcp",
+      "env": {
+        "OPS_AGENT_DB_PATH": "/absolute/path/to/ops-agent/data/ops.db",
+        "OPS_AGENT_ALLOW_WRITES": "false"
+      }
+    }
+  }
+}
