@@ -7,7 +7,7 @@ on business systems — built on Anthropic tool use and exposed both as an HTTP 
 > "Which deals are stuck in negotiation above R$ 100k?" → `list_deals` → answer.
 > "Close deal_102 as won, contract signed." → `update_deal_stage` → **refused unless writes are explicitly enabled**, and either way the attempt is in the audit log.
 
-[![CI](https://github.com/RamonPalopoli/ops-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/RamonPalopoli/ops-agent/actions)
+[![CI](https://github.com/ramonpalopoli/ops-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/ramonpalopoli/ops-agent/actions)
 ![Python](https://img.shields.io/badge/python-3.10%2B-blue)
 ![License](https://img.shields.io/badge/license-MIT-green)
 
@@ -57,7 +57,7 @@ flowchart LR
 ## Quickstart
 
 ```bash
-git clone https://github.com/RamonPalopoli/ops-agent && cd ops-agent
+git clone https://github.com/ramonpalopoli/ops-agent && cd ops-agent
 python -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]"
 cp .env.example .env            # add your ANTHROPIC_API_KEY
