@@ -28,5 +28,7 @@ jobs:
         run: pytest -q
       - name: Validate eval scenarios
         run: python evals/run_evals.py --dry-run
+      - name: Retrieval evals (offline, gated)
+        run: python evals/run_retrieval_evals.py --min-recall 0.85
       - name: Dependency audit
         run: pip-audit --strict || true   # informational until pinned requirements are added

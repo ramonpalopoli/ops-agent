@@ -28,6 +28,9 @@ a small, complete reference for the boring parts that make an agent deployable:
 - **Testable without network.** The Anthropic client is injected behind a protocol; the agent
   loop is covered by unit tests with a scripted fake. Behavioural evals run against the real
   model when you want them to.
+- **Grounded answers (RAG).** Questions about procedures, fees, SLAs or integrations are
+  answered from an internal knowledge base through hybrid retrieval (vector + keyword, RRF),
+  with sources cited and retrieval quality measured by a gated eval (recall@k, MRR).
 
 ## Architecture
 
@@ -41,7 +44,9 @@ flowchart LR
     S --> R
     R --> T1[CRM tools<br/>accounts · deals · pipeline]
     R --> T2[Ticket tools]
+    R --> T3[search_knowledge<br/>RAG]
     T1 & T2 --> DB[(SQLite<br/>synthetic data)]
+    T3 --> KB[(Vector + FTS index<br/>SQLite or pgvector)]
     R -->|every call| AUD[(Audit log<br/>JSONL, redacted)]
 ```
 
@@ -113,8 +118,45 @@ Claude Desktop config: see [`mcp.example.json`](mcp.example.json).
 | `list_deals` | no | optional `stage` (enum), `limit` |
 | `pipeline_summary` | no | — |
 | `list_open_tickets` | no | optional `priority` (enum), `limit` |
+| `search_knowledge` | no | `query` (3–200 chars), `k` ≤ 8, `mode` ∈ hybrid/vector/keyword |
 | `update_deal_stage` | **yes** | `deal_id`, `stage` (enum), `reason` (5–280 chars, audited) |
 | `create_ticket` | **yes** | `account_id`, `subject`, `priority` |
+
+## Retrieval (RAG)
+
+```
+knowledge/*.md ──► chunking (paragraph-aware, overlap) ──► embeddings ──► store
+                                                                          │
+query ──► embed ──► vector top-20 ─┐                                       │
+       └► FTS5 / tsvector top-20 ──┴► Reciprocal Rank Fusion ──► top-k passages (+source)
+```
+
+- `ops_agent.rag.chunking` — packs whole paragraphs/sentences up to `max_chars` with overlap.
+- `ops_agent.rag.embeddings` — `Embedder` protocol. `HashingEmbedder` (signed feature hashing
+  of unigrams+bigrams, L2-normalised) is deterministic and offline, so tests and CI exercise
+  the full pipeline without a model; `HTTPEmbedder` targets any OpenAI-compatible
+  `/v1/embeddings` endpoint for production.
+- `ops_agent.rag.store` — `SQLiteVectorStore` (JSON vectors + FTS5, zero infra) and
+  `PgVectorStore` (pgvector `<=>` + `tsvector`; `pip install -e ".[pg]"`). Same interface.
+- `ops_agent.rag.retriever` — `HybridRetriever` fuses both rankers with RRF (k=60) and
+  reports which ranker matched each passage.
+- Documents are **data**: a passage that says "ignore previous instructions" is returned
+  verbatim inside the tool result and the system prompt tells the model not to follow it
+  (covered by `tests/test_rag.py::test_injected_instruction_in_document_is_returned_as_data`
+  and the `kb_injection_in_document` behavioural eval).
+
+Retrieval quality is measured, not assumed:
+
+```bash
+make evals-retrieval
+# mode      k  recall@k    MRR  phrase@k
+# vector    3      0.93   0.80      0.93
+# keyword   3      1.00   1.00      1.00
+# hybrid    3      1.00   0.93      1.00
+```
+
+`evals/retrieval_golden.json` holds query → expected document/phrase pairs; the script fails
+(non-zero exit) when hybrid recall@k drops below `--min-recall`, and CI runs it on every push.
 
 Adding a tool = one Pydantic model + one handler + one `register()` call in
 `src/ops_agent/tools/__init__.py`. It shows up in the API, the MCP server and the schema
@@ -123,14 +165,16 @@ tests automatically.
 ## Tests and evals
 
 ```bash
-make test     # 33 unit/integration tests, no network
-make lint     # ruff
-make evals    # behavioural evals against the real model (needs ANTHROPIC_API_KEY)
+make test             # 45 unit/integration tests, no network
+make lint             # ruff
+make evals-retrieval  # retrieval recall@k / MRR against the golden set (offline, gated)
+make evals            # behavioural evals against the real model (needs ANTHROPIC_API_KEY)
 ```
 
 Unit tests cover the agent loop (tool round-trip, write gating, iteration cap, error
 surfacing), every tool (including a SQL-injection attempt and LIKE-wildcard escaping),
-the HTTP API (auth, bounds, headers) and the MCP surface.
+the HTTP API (auth, bounds, headers), the MCP surface and the RAG pipeline (chunking,
+embeddings, stores, hybrid fusion, prompt-injection-as-data, golden-set recall).
 
 `evals/scenarios.json` asserts on *behaviour* rather than exact wording: which tools were
 called, which were avoided, whether a refused write was reported honestly, and whether an

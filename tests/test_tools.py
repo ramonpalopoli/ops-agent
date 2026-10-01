@@ -13,6 +13,7 @@ def test_registry_exposes_expected_tools(registry):
         "list_open_tickets",
         "pipeline_summary",
         "search_accounts",
+        "search_knowledge",
         "update_deal_stage",
     ]
     schemas = registry.anthropic_tools()

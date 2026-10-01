@@ -1,0 +1,17 @@
+[
+  {"id": "repasse_prazo_eventos", "query": "qual o prazo de repasse para clientes de eventos?", "expect_doc": "sop_repasse_financeiro", "expect_phrase": "D+2"},
+  {"id": "repasse_fnb_semanal", "query": "quando acontece o repasse de restaurantes com PDV integrado", "expect_doc": "sop_repasse_financeiro", "expect_phrase": "terça-feira"},
+  {"id": "chargeback_retencao", "query": "por quanto tempo um chargeback em disputa fica retido?", "expect_doc": "sop_repasse_financeiro", "expect_phrase": "45 dias"},
+  {"id": "relatorio_repasse_ticket", "query": "dúvida sobre relatório de repasse, qual prioridade do ticket?", "expect_doc": "sop_repasse_financeiro", "expect_phrase": "prioridade baixa"},
+  {"id": "terminal_nao_sincroniza", "query": "terminal não sincroniza vendas, o que fazer?", "expect_doc": "sop_incidentes_terminal", "expect_phrase": "Sincronizar"},
+  {"id": "vendas_offline_retencao", "query": "vendas offline ficam guardadas por quanto tempo no terminal", "expect_doc": "sop_incidentes_terminal", "expect_phrase": "72 horas"},
+  {"id": "fila_portao", "query": "fila lenta no portão de acesso do evento", "expect_doc": "sop_incidentes_terminal", "expect_phrase": "validação offline"},
+  {"id": "sla_urgente", "query": "tempo de resposta para prioridade urgente", "expect_doc": "sop_incidentes_terminal", "expect_phrase": "15 minutos"},
+  {"id": "desconto_alcada_20", "query": "quem aprova desconto acima de 20%?", "expect_doc": "politica_descontos_comerciais", "expect_phrase": "diretor comercial"},
+  {"id": "renovacao_contrato", "query": "prazo de aviso para não renovar contrato anual", "expect_doc": "politica_descontos_comerciais", "expect_phrase": "60 dias"},
+  {"id": "pipeline_parado", "query": "negócio parado em negociação há mais de 45 dias", "expect_doc": "politica_descontos_comerciais", "expect_phrase": "revisão semanal"},
+  {"id": "webhook_retry", "query": "o webhook do CRM reenvia eventos se a minha URL falhar?", "expect_doc": "faq_integracoes", "expect_phrase": "backoff"},
+  {"id": "api_rate_limit", "query": "limite de requisições da API por minuto", "expect_doc": "faq_integracoes", "expect_phrase": "600"},
+  {"id": "export_lgpd", "query": "exportar dados sem mascaramento de dados pessoais", "expect_doc": "faq_integracoes", "expect_phrase": "administrador"},
+  {"id": "token_rotacao", "query": "de quanto em quanto tempo devo trocar o token da API", "expect_doc": "faq_integracoes", "expect_phrase": "90 dias"}
+]

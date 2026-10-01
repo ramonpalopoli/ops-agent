@@ -51,6 +51,7 @@ def test_mcp_server_exposes_registry_tools(settings, monkeypatch):
         "list_open_tickets",
         "pipeline_summary",
         "search_accounts",
+        "search_knowledge",
         "update_deal_stage",
     ]
     writes = {t.name for t in tools if "[writes data]" in (t.description or "")}
