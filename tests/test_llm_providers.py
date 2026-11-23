@@ -3,6 +3,7 @@ with recorders, so these tests never reach AWS, Google Cloud or the Anthropic AP
 
 from __future__ import annotations
 
+from types import SimpleNamespace
 from typing import Any
 
 import anthropic
@@ -11,7 +12,7 @@ from pydantic import ValidationError
 
 from ops_agent import agent as agent_module
 from ops_agent.config import Settings
-from ops_agent.llm import build_llm_client
+from ops_agent.llm import FALLBACK_BETA, FallbackMessages, build_llm_client
 from tests.conftest import FakeMessages, response, text_block
 
 
@@ -23,6 +24,9 @@ class Recorder:
     def __init__(self, **kwargs: Any) -> None:
         self.kwargs = kwargs
         self.messages = FakeMessages([response(text_block("hello from a fake cloud"))])
+        self.beta = SimpleNamespace(
+            messages=FakeMessages([response(text_block("hello from the beta endpoint"))])
+        )
         Recorder.instances.append(self)
 
 
@@ -39,12 +43,50 @@ def make_settings(tmp_path, **kw) -> Settings:
     )
 
 
-def test_default_provider_is_anthropic_api(tmp_path):
+def test_default_provider_is_anthropic_api_with_refusal_fallback(tmp_path):
     client = build_llm_client(make_settings(tmp_path, ANTHROPIC_API_KEY="k-test"))
     (inst,) = Recorder.instances
     assert type(inst).__name__ == "Anthropic"
     assert inst.kwargs == {"api_key": "k-test"}
+    assert isinstance(client, FallbackMessages)
+    client.create(model="claude-sonnet-5-5", max_tokens=16000, messages=[])
+    (sent,) = inst.beta.messages.calls
+    assert sent["betas"] == [FALLBACK_BETA]
+    assert sent["fallbacks"] == "default"
+    assert inst.messages.calls == []
+
+
+def test_refusal_fallback_can_be_disabled(tmp_path):
+    client = build_llm_client(
+        make_settings(tmp_path, ANTHROPIC_API_KEY="k-test", refusal_fallback=False)
+    )
+    (inst,) = Recorder.instances
     assert client is inst.messages
+
+
+def test_fallback_wrapper_keeps_caller_betas():
+    inner = FakeMessages([response(text_block("ok"))])
+    FallbackMessages(inner).create(model="m", betas=["other-beta"], fallbacks=[{"model": "x"}])
+    (sent,) = inner.calls
+    assert sent["betas"] == ["other-beta", FALLBACK_BETA]
+    assert sent["fallbacks"] == [{"model": "x"}]
+
+
+def test_defaults_target_sonnet_5_5(tmp_path):
+    s = make_settings(tmp_path)
+    assert s.model == "claude-sonnet-5-5"
+    assert s.max_tokens >= 16000  # room for adaptive thinking plus the answer
+    assert s.effort == "medium"
+
+
+@pytest.mark.parametrize("blank", ["", "none", "None"])
+def test_blank_effort_means_omit(tmp_path, blank):
+    assert make_settings(tmp_path, effort=blank).effort is None
+
+
+def test_max_tokens_floor_leaves_room_for_thinking(tmp_path):
+    with pytest.raises(ValidationError):
+        make_settings(tmp_path, max_tokens=512)  # too small once thinking is on
 
 
 def test_anthropic_provider_requires_key(tmp_path):

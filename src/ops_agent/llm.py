@@ -15,6 +15,9 @@ identical whichever cloud serves the model:
 code; `bedrock-invoke` is the older `bedrock-runtime` InvokeModel path, kept for accounts that
 only have that enabled. No cloud credential is ever read or stored by this project: the SDK
 resolves AWS credentials (env, profile, instance role) and Google ADC itself.
+
+On `anthropic`, requests also opt into server-side refusal fallback (`fallbacks="default"`,
+beta) unless `OPS_AGENT_REFUSAL_FALLBACK=false`; the other clouds do not accept it.
 """
 
 from __future__ import annotations
@@ -46,13 +49,40 @@ def _sdk_class(name: str, provider: str) -> Any:
     return cls
 
 
+# Server-side refusal fallback (beta). "default" lets the API pick the fallback model by
+# refusal category; on a model without fallbacks the request just runs on the requested model.
+FALLBACK_BETA = "server-side-fallback-2026-07-01"
+
+
+class FallbackMessages:
+    """`messages`-like wrapper that opts every request into server-side refusal fallback.
+
+    Only on the Anthropic API: Bedrock, Vertex and Foundry do not accept the `fallbacks`
+    parameter. Responses may then contain a `fallback` content block marking where the
+    declining model handed over; the agent loop echoes it back in place.
+    """
+
+    def __init__(self, beta_messages: Any) -> None:
+        self._messages = beta_messages
+
+    def create(self, **kwargs: Any) -> Any:
+        betas = list(kwargs.pop("betas", []) or [])
+        if FALLBACK_BETA not in betas:
+            betas.append(FALLBACK_BETA)
+        kwargs.setdefault("fallbacks", "default")
+        return self._messages.create(betas=betas, **kwargs)
+
+
 def build_llm_client(settings: Settings) -> LLMClient:
     """Return the `.messages` resource of the configured provider's client."""
     provider = settings.llm_provider
     if provider == "anthropic":
         import anthropic
 
-        return anthropic.Anthropic(api_key=settings.require_api_key()).messages
+        client = anthropic.Anthropic(api_key=settings.require_api_key())
+        if settings.refusal_fallback:
+            return FallbackMessages(client.beta.messages)
+        return client.messages
 
     try:
         if provider in ("bedrock", "bedrock-invoke"):

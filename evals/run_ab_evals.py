@@ -6,7 +6,7 @@ report with pass rate, tool-selection accuracy, correct refusals, tokens, cost, 
 latency and (optionally) an LLM judge score per variant.
 
     python evals/run_ab_evals.py --variants evals/ab_variants.example.json
-    python evals/run_ab_evals.py --model-a claude-sonnet-4-5 --model-b claude-haiku-4-5
+    python evals/run_ab_evals.py --model-a claude-sonnet-5-5 --model-b claude-haiku-5-5
     python evals/run_ab_evals.py --system-b evals/prompts/system_strict.md --judge llm
     python evals/run_ab_evals.py --variants evals/ab_variants.example.json --dry-run
 

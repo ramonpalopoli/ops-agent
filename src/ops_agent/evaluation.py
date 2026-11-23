@@ -113,7 +113,9 @@ class LLMJudge:
 
     name = "llm"
 
-    def __init__(self, llm: Any, model: str, max_tokens: int = 300) -> None:
+    # Thinking tokens count toward max_tokens on current models (adaptive thinking is on by
+    # default on Sonnet 5.5), so the cap must cover thinking plus the one-line JSON reply.
+    def __init__(self, llm: Any, model: str, max_tokens: int = 4096) -> None:
         self.llm = llm
         self.model = model
         self.max_tokens = max_tokens
@@ -132,6 +134,8 @@ class LLMJudge:
             system=JUDGE_RUBRIC,
             messages=[{"role": "user", "content": content}],
         )
+        if getattr(response, "stop_reason", "") == "refusal":
+            return None, "judge declined (refusal)"
         text = "".join(
             getattr(b, "text", "") for b in response.content if getattr(b, "type", "") == "text"
         )

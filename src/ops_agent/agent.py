@@ -132,23 +132,38 @@ class Agent:
         for _ in range(self.settings.max_iterations):
             result.iterations += 1
             t0 = time.perf_counter()
-            response = self.llm.create(
-                model=self.settings.model,
-                max_tokens=self.settings.max_tokens,
-                system=self.system_prompt,
-                tools=tools,
-                messages=messages,
-            )
+            request: dict[str, Any] = {
+                "model": self.settings.model,
+                "max_tokens": self.settings.max_tokens,
+                "system": self.system_prompt,
+                "tools": tools,
+                "messages": messages,
+            }
+            if self.settings.effort:
+                request["output_config"] = {"effort": self.settings.effort}
+            response = self.llm.create(**request)
             llm_seconds[0] += time.perf_counter() - t0
             usage.add_response(response)
             result.stop_reason = getattr(response, "stop_reason", "") or ""
             content = list(response.content)
+            if result.stop_reason == "refusal":
+                # Safety classifier declined (HTTP 200). Do not run tools from this turn.
+                result.answer = (
+                    "I can't help with this request. Please rephrase it or contact the "
+                    "operations team."
+                )
+                return
+            # Thinking blocks go back unchanged (they carry the reasoning between tool calls).
             messages.append({"role": "assistant", "content": _serialise_blocks(content)})
 
-            tool_uses = [b for b in content if getattr(b, "type", "") == "tool_use"]
+            tool_uses = [
+                b for b in _after_last_fallback(content) if getattr(b, "type", "") == "tool_use"
+            ]
             if not tool_uses:
                 result.answer = "".join(
-                    getattr(b, "text", "") for b in content if getattr(b, "type", "") == "text"
+                    getattr(b, "text", "")
+                    for b in _after_last_fallback(content)
+                    if getattr(b, "type", "") == "text"
                 ).strip()
                 return
 
@@ -239,15 +254,51 @@ class Agent:
         return ToolCall(name, args, ok, output, error, duration_ms)
 
 
+def _last_fallback_index(blocks: list[Any]) -> int:
+    marks = [i for i, b in enumerate(blocks) if getattr(b, "type", "") == "fallback"]
+    return marks[-1] if marks else -1
+
+
+def _after_last_fallback(blocks: list[Any]) -> list[Any]:
+    """Blocks produced by the model that finished the turn (all of them without a fallback)."""
+    return blocks[_last_fallback_index(blocks) + 1 :]
+
+
+# Blocks the API wants dropped when they precede the final `fallback` marker: they belong to a
+# model that declined, and no tool_result is sent for a tool_use that is left out.
+_DROP_BEFORE_FALLBACK = frozenset({"thinking", "redacted_thinking", "tool_use"})
+
+
 def _serialise_blocks(blocks: list[Any]) -> list[dict[str, Any]]:
-    """Convert SDK content blocks back into plain dicts for the next request."""
+    """Convert SDK content blocks back into plain dicts for the next request.
+
+    `thinking` / `redacted_thinking` blocks are passed back exactly as received (signature
+    included): Sonnet 5.5 returns adaptive thinking and its between-tool progress notes as
+    thinking blocks, and they must stay in the history unchanged. A `fallback` block stays where
+    it appeared; thinking and tool_use blocks before it are omitted, as the API requires.
+    """
+    boundary = _last_fallback_index(blocks)
     out: list[dict[str, Any]] = []
-    for b in blocks:
+    for i, b in enumerate(blocks):
         kind = getattr(b, "type", "")
+        if i < boundary and kind in _DROP_BEFORE_FALLBACK:
+            continue
         if kind == "text":
             out.append({"type": "text", "text": b.text})
         elif kind == "tool_use":
             out.append({"type": "tool_use", "id": b.id, "name": b.name, "input": b.input})
+        elif kind == "thinking":
+            out.append({"type": "thinking", "thinking": b.thinking, "signature": b.signature})
+        elif kind == "redacted_thinking":
+            out.append({"type": "redacted_thinking", "data": b.data})
+        elif kind == "fallback":
+            out.append(
+                {
+                    "type": "fallback",
+                    "from": {"model": b.from_.model},
+                    "to": {"model": b.to.model},
+                }
+            )
     return out
 
 

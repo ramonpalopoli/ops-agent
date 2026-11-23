@@ -11,7 +11,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field, SecretStr
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -25,8 +25,7 @@ class Settings(BaseSettings):
 
     # --- LLM -------------------------------------------------------------
     # Which cloud serves the model (see ops_agent.llm). Model ids are provider-specific,
-    # e.g. "claude-sonnet-4-5" (anthropic), "us.anthropic.claude-sonnet-4-5-20250929-v1:0"
-    # (bedrock-invoke), "claude-sonnet-4-5@20250929" (vertex).
+    # e.g. "claude-sonnet-5-5" (anthropic, vertex), "anthropic.claude-sonnet-5-5" (bedrock).
     llm_provider: Literal["anthropic", "bedrock", "bedrock-invoke", "vertex"] = "anthropic"
     # Bedrock: region/profile only; credentials come from the standard AWS chain.
     aws_region: str | None = None
@@ -36,8 +35,17 @@ class Settings(BaseSettings):
     vertex_region: str = "global"
     # Read from ANTHROPIC_API_KEY (no prefix) to match the SDK convention.
     anthropic_api_key: SecretStr | None = Field(default=None, alias="ANTHROPIC_API_KEY")
-    model: str = "claude-sonnet-4-5"
-    max_tokens: int = Field(default=1024, ge=64, le=8192)
+    model: str = "claude-sonnet-5-5"
+    # Thinking tokens count toward max_tokens (Sonnet 5.5 thinks adaptively by default), so
+    # leave room for thinking plus the answer. The agent makes non-streaming calls; the cap
+    # keeps them under the SDK's non-streaming timeout guard.
+    max_tokens: int = Field(default=16000, ge=1024, le=20000)
+    # output_config.effort. "medium" is the recommended start for multistep tool use on
+    # Sonnet 5.5 (its default is "high"). Empty/"none" omits it, for models without effort.
+    effort: Literal["low", "medium", "high", "xhigh", "max"] | None = "medium"
+    # Server-side refusal fallback (beta, Anthropic API only): when the model declines for
+    # policy reasons the API retries the same request on the model's default fallback.
+    refusal_fallback: bool = True
     max_iterations: int = Field(default=8, ge=1, le=25, description="Tool-use loop hard stop")
 
     # --- Data ------------------------------------------------------------
@@ -63,6 +71,13 @@ class Settings(BaseSettings):
     api_token: SecretStr | None = None
     api_token_min_length: int = 32
     max_message_chars: int = Field(default=4000, ge=1, le=20000)
+
+    @field_validator("effort", mode="before")
+    @classmethod
+    def _blank_effort_is_none(cls, value: object) -> object:
+        if isinstance(value, str) and value.strip().lower() in ("", "none"):
+            return None
+        return value
 
     def require_api_key(self) -> str:
         if self.anthropic_api_key is None or not self.anthropic_api_key.get_secret_value():

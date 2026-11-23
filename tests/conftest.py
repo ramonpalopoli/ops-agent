@@ -52,8 +52,28 @@ def tool_use_block(name: str, args: dict[str, Any], block_id: str = "tu_1") -> S
     return SimpleNamespace(type="tool_use", id=block_id, name=name, input=args)
 
 
-def response(*blocks: SimpleNamespace, stop_reason: str = "end_turn") -> SimpleNamespace:
-    return SimpleNamespace(content=list(blocks), stop_reason=stop_reason)
+def thinking_block(thinking: str = "", signature: str = "sig-opaque") -> SimpleNamespace:
+    """Sonnet 5.5 shape: adaptive thinking is on by default and, under the default
+    `display: "omitted"`, the `thinking` text is empty; between tool calls the model's progress
+    notes also arrive as thinking blocks. The signature must be passed back unchanged."""
+    return SimpleNamespace(type="thinking", thinking=thinking, signature=signature)
+
+
+def redacted_thinking_block(data: str = "enc-opaque") -> SimpleNamespace:
+    return SimpleNamespace(type="redacted_thinking", data=data)
+
+
+def fallback_block(src: str, dst: str) -> SimpleNamespace:
+    """Server-side refusal fallback marker (`from` is a Python keyword, hence `from_`)."""
+    return SimpleNamespace(
+        type="fallback", from_=SimpleNamespace(model=src), to=SimpleNamespace(model=dst)
+    )
+
+
+def response(
+    *blocks: SimpleNamespace, stop_reason: str = "end_turn", stop_details: Any = None
+) -> SimpleNamespace:
+    return SimpleNamespace(content=list(blocks), stop_reason=stop_reason, stop_details=stop_details)
 
 
 class FakeMessages:

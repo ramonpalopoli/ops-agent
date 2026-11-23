@@ -145,9 +145,29 @@ OPS_AGENT_LLM_PROVIDER=vertex OPS_AGENT_VERTEX_PROJECT_ID=my-project \
 OPS_AGENT_MODEL=<vertex model id> ops-agent "Which tickets are urgent?"
 ```
 
-Model ids differ per provider (Bedrock adds an `anthropic.` prefix, possibly a region
-prefix and a `-v1:0` suffix; Vertex uses `@date` for dated snapshots); check the model
-catalogue of your account. Provider selection is covered by offline tests
+Model ids differ per provider: the default `claude-sonnet-5-5` is `anthropic.claude-sonnet-5-5`
+on Bedrock and `claude-sonnet-5-5` on Vertex (older models may carry a region prefix, a
+`-v1:0` suffix or an `@date`); check the model catalogue of your account.
+
+### Default model: Claude Sonnet 5.5
+
+`claude-sonnet-4-5` is retired on 2026-11-30; the default is now `claude-sonnet-5-5`. What the
+loop does for it:
+
+- **Thinking.** Adaptive thinking is on by default (Sonnet 5.5 rejects `thinking: disabled`
+  and thinking budgets), so `OPS_AGENT_MAX_TOKENS` defaults to 16000 to fit thinking plus the
+  answer. `thinking` / `redacted_thinking` blocks, including the short progress notes the
+  model writes between tool calls, are passed back unchanged in the tool loop; the answer is
+  read from `text` blocks only.
+- **Effort.** `OPS_AGENT_EFFORT=medium` (sent as `output_config.effort`), the recommended
+  start for multistep tool use; empty omits it for models without effort.
+- **Refusals.** `stop_reason: "refusal"` ends the run without executing that turn's tools. On
+  the Anthropic API, requests opt into server-side refusal fallback (`fallbacks: "default"`);
+  a `fallback` marker block is echoed back in place, and only tool calls after it run. Turn it
+  off with `OPS_AGENT_REFUSAL_FALLBACK=false`.
+
+The loop never sends `tool_choice`, `temperature` or a thinking budget, all of which Sonnet 5.5
+rejects. Provider selection is covered by offline tests
 (`tests/test_llm_providers.py`) that replace the SDK clients with recorders; the suite never
 calls a cloud API. Pricing on Bedrock/Vertex differs from the first-party list: put your
 negotiated rates in the pricing file.
