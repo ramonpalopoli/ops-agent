@@ -13,7 +13,10 @@ import time
 import uuid
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from ops_agent.usage import RunRecord
 
 _EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
 _PHONE = re.compile(r"(?<!\d)(?:\+?55\s?)?\(?\d{2}\)?\s?\d{4,5}-?\d{4}(?!\d)")
@@ -43,6 +46,7 @@ class AuditEvent:
     mutates: bool
     duration_ms: int
     error: str | None = None
+    kind: str = "tool"
     event_id: str = field(default_factory=lambda: uuid.uuid4().hex)
     ts: float = field(default_factory=time.time)
 
@@ -57,12 +61,25 @@ class AuditLog:
         payload["args"] = redact(payload["args"])
         if payload["error"]:
             payload["error"] = redact(payload["error"])[:500]
+        self._append(payload)
+
+    def record_run(self, record: RunRecord) -> None:
+        """One line per agent run: tokens, latency, cost. Counts only, no user text."""
+        payload = asdict(record)
+        if payload.get("error"):
+            payload["error"] = redact(payload["error"])[:200]
+        self._append(payload)
+
+    def _append(self, payload: dict[str, Any]) -> None:
         with self.path.open("a", encoding="utf-8") as fh:
             fh.write(json.dumps(payload, ensure_ascii=False) + "\n")
 
-    def tail(self, limit: int = 50) -> list[dict[str, Any]]:
+    def tail(self, limit: int = 50, kind: str | None = "tool") -> list[dict[str, Any]]:
+        """Last `limit` events of `kind` ("tool", "run"; None = all). Old lines are tools."""
         if not self.path.exists():
             return []
         with self.path.open("r", encoding="utf-8") as fh:
-            lines = fh.readlines()[-limit:]
-        return [json.loads(line) for line in lines if line.strip()]
+            events = [json.loads(line) for line in fh if line.strip()]
+        if kind is not None:
+            events = [e for e in events if e.get("kind", "tool") == kind]
+        return events[-limit:]

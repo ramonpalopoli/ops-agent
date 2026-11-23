@@ -96,7 +96,8 @@ curl -s http://127.0.0.1:8000/v1/audit?limit=10 -H "Authorization: Bearer $OPS_A
 |---|---|---|
 | `GET /health` | none | liveness |
 | `POST /v1/chat` | bearer | run the agent; body `{message, allow_writes}` |
-| `GET /v1/audit?limit=` | bearer | last N audit events |
+| `GET /v1/audit?limit=` | bearer | last N tool-call audit events |
+| `GET /v1/usage?limit=` | bearer | tokens, cost and p50/p95 latency over the last N runs |
 
 ### Docker (API + pgvector)
 
@@ -120,6 +121,26 @@ ops-agent-mcp          # stdio transport
 ```
 
 Claude Desktop config: see [`mcp.example.json`](mcp.example.json).
+
+## Usage, latency and cost (LLMOps)
+
+Every `Agent.run()` appends one `kind: "run"` record to the audit log: input/output and
+cache tokens summed from each response's `usage`, iterations, tool calls, wall-clock and
+model latency, stop reason, and an **estimated cost in USD**. Prices are data, not code:
+`config/pricing.json` (override with `OPS_AGENT_PRICING_PATH`) maps model ids to
+USD-per-million-token rates, and Bedrock/Vertex ids (`us.anthropic.…-v1:0`, `…@20250929`)
+are normalised to the same key. A model missing from the table is logged with
+`cost_usd: null` instead of a guess. Run records hold counts only, never the user's text.
+
+```bash
+ops-agent --usage            # human-readable summary
+ops-agent --usage --json     # same, as JSON
+curl -s http://127.0.0.1:8000/v1/usage -H "Authorization: Bearer $OPS_AGENT_API_TOKEN"
+# response shape (illustrative values): {"runs": 42, "errors": 0, "input_tokens": 118230,
+#  "output_tokens": 9120, "cost_usd": 0.4278, "latency_ms_p50": 2310.0, "latency_ms_p95": 6120.0, ...}
+```
+
+`POST /v1/chat` also returns the per-request `usage` block.
 
 ## Tools
 

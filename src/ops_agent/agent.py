@@ -28,6 +28,7 @@ from typing import Any, Protocol
 from ops_agent.audit import AuditEvent, AuditLog
 from ops_agent.config import Settings, get_settings
 from ops_agent.tools import ToolError, ToolRegistry, WriteNotPermitted, build_registry
+from ops_agent.usage import PricingTable, RunRecord, TokenUsage
 
 SYSTEM_PROMPT = """You are an operations assistant for a B2B payments company.
 You answer questions about accounts, deals, pipeline, support tickets and internal procedures
@@ -67,6 +68,7 @@ class AgentResult:
     iterations: int = 0
     stop_reason: str = ""
     session_id: str = ""
+    usage: RunRecord | None = None
 
 
 class Agent:
@@ -78,12 +80,14 @@ class Agent:
         registry: ToolRegistry | None = None,
         audit: AuditLog | None = None,
         db_path: Path | None = None,
+        pricing: PricingTable | None = None,
     ) -> None:
         self.settings = settings or get_settings()
         self.llm = llm
         self.registry = registry or build_registry()
         self.db_path = db_path or self.settings.db_path
         self.audit = audit or AuditLog(self.settings.audit_log_path)
+        self.pricing = pricing or PricingTable.from_file(self.settings.pricing_path)
 
     # -- public ------------------------------------------------------------
     def run(self, user_message: str, *, allow_writes: bool = False) -> AgentResult:
@@ -96,11 +100,35 @@ class Agent:
         writes_enabled = bool(allow_writes and self.settings.allow_writes)
         session_id = uuid.uuid4().hex
         result = AgentResult(answer="", session_id=session_id)
+        usage = TokenUsage()
+        llm_seconds = [0.0]
+        started = time.perf_counter()
+        error: str | None = None
+        try:
+            self._loop(user_message, writes_enabled, result, usage, llm_seconds)
+        except Exception as exc:
+            error = type(exc).__name__  # class name only: messages may echo user input
+            raise
+        finally:
+            result.usage = self._record_run(result, usage, started, llm_seconds[0], error)
+        return result
+
+    # -- internals ---------------------------------------------------------
+    def _loop(
+        self,
+        user_message: str,
+        writes_enabled: bool,
+        result: AgentResult,
+        usage: TokenUsage,
+        llm_seconds: list[float],
+    ) -> None:
+        session_id = result.session_id
         messages: list[dict[str, Any]] = [{"role": "user", "content": user_message}]
         tools = self.registry.anthropic_tools()
 
         for _ in range(self.settings.max_iterations):
             result.iterations += 1
+            t0 = time.perf_counter()
             response = self.llm.create(
                 model=self.settings.model,
                 max_tokens=self.settings.max_tokens,
@@ -108,6 +136,8 @@ class Agent:
                 tools=tools,
                 messages=messages,
             )
+            llm_seconds[0] += time.perf_counter() - t0
+            usage.add_response(response)
             result.stop_reason = getattr(response, "stop_reason", "") or ""
             content = list(response.content)
             messages.append({"role": "assistant", "content": _serialise_blocks(content)})
@@ -117,7 +147,7 @@ class Agent:
                 result.answer = "".join(
                     getattr(b, "text", "") for b in content if getattr(b, "type", "") == "text"
                 ).strip()
-                return result
+                return
 
             tool_results = []
             for block in tool_uses:
@@ -142,9 +172,36 @@ class Agent:
             "Please narrow the question."
         )
         result.stop_reason = "max_iterations"
-        return result
 
-    # -- internals ---------------------------------------------------------
+    def _record_run(
+        self,
+        result: AgentResult,
+        usage: TokenUsage,
+        started: float,
+        llm_seconds: float,
+        error: str | None,
+    ) -> RunRecord:
+        model = self.settings.model
+        record = RunRecord(
+            session_id=result.session_id,
+            provider="anthropic",
+            model=model,
+            iterations=result.iterations,
+            tool_calls=len(result.tool_calls),
+            input_tokens=usage.input_tokens,
+            output_tokens=usage.output_tokens,
+            cache_read_input_tokens=usage.cache_read_input_tokens,
+            cache_creation_input_tokens=usage.cache_creation_input_tokens,
+            latency_ms=int((time.perf_counter() - started) * 1000),
+            llm_latency_ms=int(llm_seconds * 1000),
+            cost_usd=self.pricing.cost(model, usage),
+            stop_reason=result.stop_reason,
+            ok=error is None,
+            error=error,
+        )
+        self.audit.record_run(record)
+        return record
+
     def _execute(
         self, name: str, args: dict[str, Any], allow_writes: bool, session_id: str
     ) -> ToolCall:

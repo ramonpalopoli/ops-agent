@@ -26,6 +26,7 @@ from ops_agent.agent import Agent, make_agent
 from ops_agent.audit import AuditLog
 from ops_agent.config import get_settings
 from ops_agent.db import init_db
+from ops_agent.usage import summarize
 
 log = logging.getLogger("ops_agent.api")
 _bearer = HTTPBearer(auto_error=False)
@@ -43,11 +44,20 @@ class ToolCallOut(BaseModel):
     duration_ms: int
 
 
+class UsageOut(BaseModel):
+    model: str
+    input_tokens: int
+    output_tokens: int
+    latency_ms: int
+    cost_usd: float | None
+
+
 class ChatResponse(BaseModel):
     answer: str
     tool_calls: list[ToolCallOut]
     iterations: int
     session_id: str
+    usage: UsageOut | None = None
 
 
 @lru_cache(maxsize=1)
@@ -69,7 +79,7 @@ def require_token(creds: HTTPAuthorizationCredentials | None = Depends(_bearer))
 
 
 def create_app(agent_provider: Callable[[], Agent] | None = None) -> FastAPI:
-    app = FastAPI(title="ops-agent", version="0.1.0", docs_url=None, redoc_url=None)
+    app = FastAPI(title="ops-agent", version="0.3.0", docs_url=None, redoc_url=None)
     if agent_provider is not None:
         app.dependency_overrides[get_agent] = agent_provider
 
@@ -102,12 +112,28 @@ def create_app(agent_provider: Callable[[], Agent] | None = None) -> FastAPI:
             ],
             iterations=result.iterations,
             session_id=result.session_id,
+            usage=UsageOut(
+                model=result.usage.model,
+                input_tokens=result.usage.input_tokens,
+                output_tokens=result.usage.output_tokens,
+                latency_ms=result.usage.latency_ms,
+                cost_usd=result.usage.cost_usd,
+            )
+            if result.usage
+            else None,
         )
 
     @app.get("/v1/audit", dependencies=[Depends(require_token)])
     def audit(limit: int = 50) -> dict[str, Any]:
         limit = max(1, min(limit, 200))
         return {"events": AuditLog(get_settings().audit_log_path).tail(limit)}
+
+    @app.get("/v1/usage", dependencies=[Depends(require_token)])
+    def usage(limit: int = 1000) -> dict[str, Any]:
+        """Totals, cost and p50/p95 latency over the last `limit` agent runs."""
+        limit = max(1, min(limit, 10000))
+        runs = AuditLog(get_settings().audit_log_path).tail(limit, kind="run")
+        return summarize(runs)
 
     return app
 

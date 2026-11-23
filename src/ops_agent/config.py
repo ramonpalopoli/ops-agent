@@ -37,6 +37,10 @@ class Settings(BaseSettings):
     kb_pg_dsn: SecretStr | None = None
     kb_embedding_dim: int = Field(default=512, ge=16, le=4096)
 
+    # --- LLMOps ------------------------------------------------------------
+    # USD-per-million-token prices, as data. Missing file -> costs recorded as null.
+    pricing_path: Path = Path("config/pricing.json")
+
     # --- Safety ----------------------------------------------------------
     # Mutating tools (anything that writes) are disabled unless the caller opts in
     # per request AND this global switch is on. Fail-secure by default.

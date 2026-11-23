@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 # Multi-stage build: dependencies are compiled in a throwaway stage, the runtime image only
-# carries the virtualenv and the knowledge base. Runs as a non-root user.
+# carries the virtualenv, the knowledge base and the pricing table. Runs as a non-root user.
 
 FROM python:3.12-slim AS builder
 ENV PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1
@@ -20,12 +20,14 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PATH="/opt/venv/bin:$PATH" \
     OPS_AGENT_DB_PATH=/app/data/ops.db \
     OPS_AGENT_AUDIT_LOG_PATH=/app/data/audit.jsonl \
-    OPS_AGENT_KB_DIR=/app/knowledge
+    OPS_AGENT_KB_DIR=/app/knowledge \
+    OPS_AGENT_PRICING_PATH=/app/config/pricing.json
 RUN groupadd --system --gid 10001 app \
  && useradd --system --uid 10001 --gid app --home-dir /app --shell /usr/sbin/nologin app
 WORKDIR /app
 COPY --from=builder /opt/venv /opt/venv
 COPY knowledge ./knowledge
+COPY config ./config
 RUN mkdir -p /app/data && chown -R app:app /app/data
 USER app
 EXPOSE 8000
