@@ -235,6 +235,7 @@ make test-pg          # PgVectorStore integration tests (needs `docker compose u
 make lint             # ruff
 make evals-retrieval  # retrieval recall@k / MRR against the golden set (offline, gated)
 make evals            # behavioural evals against the real model (needs ANTHROPIC_API_KEY)
+make evals-ab         # A/B comparison of two configurations, Markdown report (real model)
 ```
 
 Unit tests cover the agent loop (tool round-trip, write gating, iteration cap, error
@@ -245,6 +246,26 @@ embeddings, stores, hybrid fusion, prompt-injection-as-data, golden-set recall).
 `evals/scenarios.json` asserts on *behaviour* rather than exact wording: which tools were
 called, which were avoided, whether a refused write was reported honestly, and whether an
 instruction smuggled into the prompt was ignored. Add a scenario, run `make evals`, ship.
+
+### A/B comparison and LLM-as-judge
+
+`evals/run_ab_evals.py` runs the same golden set against two configurations (model A vs B,
+system prompt A vs B, or both) and writes a Markdown report:
+
+```bash
+python evals/run_ab_evals.py --variants evals/ab_variants.example.json   # prompt A vs B
+python evals/run_ab_evals.py --model-a claude-sonnet-5-5 --model-b claude-haiku-5-5
+python evals/run_ab_evals.py --variants evals/ab_variants.example.json --judge llm
+```
+
+Per variant: pass rate, tool-selection accuracy (expected tools called, forbidden ones
+avoided), correct refusals (scenarios where the right outcome is *not* changing data),
+average tokens, total estimated cost, p50/p95 latency and, optionally, a judge score. The
+judge is off by default; `--judge llm` grades each answer 1-5 against a fixed rubric (the
+answer is passed as delimited data, unparseable verdicts are recorded as missing), and
+`--judge fake` is a deterministic stand-in used by the tests. The comparison logic lives in
+`ops_agent.evaluation` and is unit-tested offline with rule-based fake models; CI only
+validates scenarios and variant files (`--dry-run`), since real runs cost money.
 
 ## Security decisions
 
@@ -278,12 +299,17 @@ src/ops_agent/
   config.py         # pydantic-settings, validated at startup
   db.py             # SQLite schema + synthetic seed
   audit.py          # JSONL audit log with PII redaction
+  evaluation.py     # scenario checks, A/B runner, judges, Markdown report
+  rag/              # chunking, embeddings, SQLite/pgvector stores, hybrid retriever
   tools/
     registry.py     # allowlist, validation, write gating
     crm.py          # accounts, deals, pipeline
     tickets.py      # support tickets
-tests/              # pytest, offline
-evals/              # behavioural scenarios against the real model
+    knowledge.py    # search_knowledge (RAG)
+config/pricing.json # USD per million tokens, per model (data, not code)
+tests/              # pytest, offline (pgvector integration tests auto-skip)
+evals/              # behavioural scenarios, A/B runner, retrieval evals
+Dockerfile, docker-compose.yml
 ```
 
 ## Roadmap
@@ -291,6 +317,8 @@ evals/              # behavioural scenarios against the real model
 - [ ] Postgres backend and connection pooling
 - [ ] Per-user identity on the API and per-tool permissions (RBAC)
 - [ ] Streaming responses
+- [x] Per-run token, latency and cost tracking
+- [x] A/B eval comparison with optional LLM judge
 - [ ] Eval metrics over time (pass rate, tool precision) in CI
 
 ## License

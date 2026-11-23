@@ -81,6 +81,7 @@ class Agent:
         audit: AuditLog | None = None,
         db_path: Path | None = None,
         pricing: PricingTable | None = None,
+        system_prompt: str | None = None,
     ) -> None:
         self.settings = settings or get_settings()
         self.llm = llm
@@ -88,6 +89,8 @@ class Agent:
         self.db_path = db_path or self.settings.db_path
         self.audit = audit or AuditLog(self.settings.audit_log_path)
         self.pricing = pricing or PricingTable.from_file(self.settings.pricing_path)
+        # Overridable so evals can compare prompt variants; the guardrails live in code.
+        self.system_prompt = system_prompt or SYSTEM_PROMPT
 
     # -- public ------------------------------------------------------------
     def run(self, user_message: str, *, allow_writes: bool = False) -> AgentResult:
@@ -132,7 +135,7 @@ class Agent:
             response = self.llm.create(
                 model=self.settings.model,
                 max_tokens=self.settings.max_tokens,
-                system=SYSTEM_PROMPT,
+                system=self.system_prompt,
                 tools=tools,
                 messages=messages,
             )

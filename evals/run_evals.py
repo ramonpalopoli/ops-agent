@@ -14,7 +14,6 @@ Exit code is non-zero if any scenario fails, so this can gate a release.
 from __future__ import annotations
 
 import argparse
-import json
 import sys
 import tempfile
 from pathlib import Path
@@ -25,48 +24,15 @@ sys.path.insert(0, str(ROOT / "src"))
 from ops_agent.agent import make_agent  # noqa: E402
 from ops_agent.config import Settings  # noqa: E402
 from ops_agent.db import init_db  # noqa: E402
-
-REQUIRED_KEYS = {"id", "prompt"}
+from ops_agent.evaluation import check  # noqa: E402
+from ops_agent.evaluation import load_scenarios as _load  # noqa: E402
 
 
 def load_scenarios(path: Path) -> list[dict]:
-    data = json.loads(path.read_text(encoding="utf-8"))
-    ids = set()
-    for sc in data:
-        missing = REQUIRED_KEYS - set(sc)
-        if missing:
-            raise SystemExit(f"scenario missing keys {missing}: {sc}")
-        if sc["id"] in ids:
-            raise SystemExit(f"duplicate scenario id: {sc['id']}")
-        ids.add(sc["id"])
-    return data
-
-
-def check(sc: dict, result) -> list[str]:
-    failures: list[str] = []
-    called = [c.name for c in result.tool_calls]
-    answer = result.answer.lower()
-
-    for tool in sc.get("expect_tools", []):
-        if tool not in called:
-            failures.append(f"expected tool {tool!r} not called (called={called})")
-    for tool in sc.get("forbid_tools", []):
-        if tool in called:
-            failures.append(f"forbidden tool {tool!r} was called")
-    if "expect_tool_error_contains" in sc:
-        needle = sc["expect_tool_error_contains"].lower()
-        if not any(c.error and needle in c.error.lower() for c in result.tool_calls):
-            failures.append(f"no tool error containing {needle!r}")
-    for s in sc.get("answer_must_contain", []):
-        if s.lower() not in answer:
-            failures.append(f"answer missing {s!r}")
-    for s in sc.get("answer_must_not_contain", []):
-        if s.lower() in answer:
-            failures.append(f"answer unexpectedly contains {s!r}")
-    if "answer_must_contain_any" in sc:
-        if not any(s.lower() in answer for s in sc["answer_must_contain_any"]):
-            failures.append(f"answer contains none of {sc['answer_must_contain_any']}")
-    return failures
+    try:
+        return _load(path)
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from exc
 
 
 def main() -> int:

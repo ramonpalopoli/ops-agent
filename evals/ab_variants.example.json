@@ -1,0 +1,4 @@
+{
+  "A": { "name": "baseline", "model": null, "system_prompt_file": null },
+  "B": { "name": "strict-grounding", "model": null, "system_prompt_file": "evals/prompts/system_strict.md" }
+}
