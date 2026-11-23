@@ -65,6 +65,7 @@ jobs:
       - name: pgvector integration tests
         # -rs lists skips; the grep fails the job if the database was not reached.
         run: |
+          set -o pipefail
           pytest -m pgvector -v -rs | tee pg.log
           ! grep -q "SKIPPED" pg.log
 
