@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
 from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -23,6 +24,16 @@ class Settings(BaseSettings):
     )
 
     # --- LLM -------------------------------------------------------------
+    # Which cloud serves the model (see ops_agent.llm). Model ids are provider-specific,
+    # e.g. "claude-sonnet-4-5" (anthropic), "us.anthropic.claude-sonnet-4-5-20250929-v1:0"
+    # (bedrock-invoke), "claude-sonnet-4-5@20250929" (vertex).
+    llm_provider: Literal["anthropic", "bedrock", "bedrock-invoke", "vertex"] = "anthropic"
+    # Bedrock: region/profile only; credentials come from the standard AWS chain.
+    aws_region: str | None = None
+    aws_profile: str | None = None
+    # Vertex AI: credentials come from Google Application Default Credentials.
+    vertex_project_id: str | None = None
+    vertex_region: str = "global"
     # Read from ANTHROPIC_API_KEY (no prefix) to match the SDK convention.
     anthropic_api_key: SecretStr | None = Field(default=None, alias="ANTHROPIC_API_KEY")
     model: str = "claude-sonnet-4-5"

@@ -184,7 +184,7 @@ class Agent:
         model = self.settings.model
         record = RunRecord(
             session_id=result.session_id,
-            provider="anthropic",
+            provider=self.settings.llm_provider,
             model=model,
             iterations=result.iterations,
             tool_calls=len(result.tool_calls),
@@ -249,9 +249,8 @@ def _serialise_blocks(blocks: list[Any]) -> list[dict[str, Any]]:
 
 
 def make_agent(**overrides: Any) -> Agent:
-    """Production factory: real Anthropic client, settings from the environment."""
-    import anthropic
+    """Production factory: provider client from settings (Anthropic API, Bedrock, Vertex)."""
+    from ops_agent.llm import build_llm_client
 
     settings = overrides.pop("settings", None) or get_settings()
-    client = anthropic.Anthropic(api_key=settings.require_api_key())
-    return Agent(client.messages, settings=settings, **overrides)
+    return Agent(build_llm_client(settings), settings=settings, **overrides)

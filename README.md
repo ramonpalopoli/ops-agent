@@ -38,7 +38,7 @@ a small, complete reference for the boring parts that make an agent deployable:
 flowchart LR
     U[User / CLI / HTTP] -->|message| A[Agent loop]
     M[MCP client<br/>Claude Desktop, IDE] -->|tool call| S[MCP server]
-    A -->|messages + tool schema| LLM[Claude<br/>Messages API]
+    A -->|messages + tool schema| LLM[Claude<br/>Anthropic API · Bedrock · Vertex AI]
     LLM -->|tool_use blocks| A
     A -->|validate · gate · execute| R[ToolRegistry]
     S --> R
@@ -121,6 +121,36 @@ ops-agent-mcp          # stdio transport
 ```
 
 Claude Desktop config: see [`mcp.example.json`](mcp.example.json).
+
+## Model providers
+
+The agent depends on a one-method `LLMClient` protocol, so the provider is configuration,
+not code. Each option is an official Anthropic SDK client exposing the same Messages API;
+tools, write gating, auditing and cost tracking are identical on all of them.
+
+| `OPS_AGENT_LLM_PROVIDER` | Client | Install | Credentials |
+|---|---|---|---|
+| `anthropic` (default) | `anthropic.Anthropic` | — | `ANTHROPIC_API_KEY` |
+| `bedrock` | `anthropic.AnthropicBedrockMantle` (Messages API on Bedrock) | `pip install -e ".[bedrock]"` | AWS chain (env, `OPS_AGENT_AWS_PROFILE`, role) + `OPS_AGENT_AWS_REGION` |
+| `bedrock-invoke` | `anthropic.AnthropicBedrock` (InvokeModel) | `pip install -e ".[bedrock]"` | same as above |
+| `vertex` | `anthropic.AnthropicVertex` | `pip install -e ".[vertex]"` | Google ADC (`gcloud auth application-default login`) + `OPS_AGENT_VERTEX_PROJECT_ID`, `OPS_AGENT_VERTEX_REGION` (default `global`) |
+
+```bash
+# Claude on Amazon Bedrock
+OPS_AGENT_LLM_PROVIDER=bedrock OPS_AGENT_AWS_REGION=us-east-1 \
+OPS_AGENT_MODEL=<bedrock model id> ops-agent "Which tickets are urgent?"
+
+# Claude on Google Cloud Vertex AI
+OPS_AGENT_LLM_PROVIDER=vertex OPS_AGENT_VERTEX_PROJECT_ID=my-project \
+OPS_AGENT_MODEL=<vertex model id> ops-agent "Which tickets are urgent?"
+```
+
+Model ids differ per provider (Bedrock adds an `anthropic.` prefix, possibly a region
+prefix and a `-v1:0` suffix; Vertex uses `@date` for dated snapshots); check the model
+catalogue of your account. Provider selection is covered by offline tests
+(`tests/test_llm_providers.py`) that replace the SDK clients with recorders; the suite never
+calls a cloud API. Pricing on Bedrock/Vertex differs from the first-party list: put your
+negotiated rates in the pricing file.
 
 ## Usage, latency and cost (LLMOps)
 
@@ -240,6 +270,8 @@ gateway), and the system prompt is a mitigation, not a control — the controls 
 ```
 src/ops_agent/
   agent.py          # Messages API loop, guardrails, audit hooks
+  llm.py            # provider clients: Anthropic API, Bedrock, Vertex AI
+  usage.py          # tokens, latency, cost per run; pricing table; summaries
   api.py            # FastAPI surface
   mcp_server.py     # MCP surface (same registry)
   cli.py            # ops-agent CLI

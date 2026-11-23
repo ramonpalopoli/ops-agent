@@ -4,13 +4,13 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ops-agent"
-version = "0.2.0"
+version = "0.3.0"
 description = "An LLM agent that turns natural-language requests into audited, permission-gated actions on business systems — via Anthropic tool use and MCP."
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }
 authors = [{ name = "Ramon Palopoli" }]
-keywords = ["ai-agent", "llm", "tool-use", "mcp", "rag", "pgvector", "anthropic", "fastapi", "revops"]
+keywords = ["ai-agent", "llm", "tool-use", "mcp", "rag", "pgvector", "anthropic", "fastapi", "revops", "bedrock", "vertex-ai", "llmops"]
 classifiers = [
   "Programming Language :: Python :: 3",
   "License :: OSI Approved :: MIT License",
@@ -28,6 +28,8 @@ dependencies = [
 [project.optional-dependencies]
 dev = ["pytest>=8", "httpx>=0.27", "ruff>=0.4", "pip-audit>=2.7"]
 pg = ["psycopg[binary]>=3.1"]
+bedrock = ["anthropic[bedrock]>=0.40"]
+vertex = ["anthropic[vertex]>=0.40"]
 
 [project.scripts]
 ops-agent = "ops_agent.cli:main"
