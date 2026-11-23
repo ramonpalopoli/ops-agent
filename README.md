@@ -98,6 +98,18 @@ curl -s http://127.0.0.1:8000/v1/audit?limit=10 -H "Authorization: Bearer $OPS_A
 | `POST /v1/chat` | bearer | run the agent; body `{message, allow_writes}` |
 | `GET /v1/audit?limit=` | bearer | last N audit events |
 
+### Docker (API + pgvector)
+
+```bash
+cp .env.example .env          # ANTHROPIC_API_KEY, OPS_AGENT_API_TOKEN
+docker compose up --build     # API on 127.0.0.1:8000, PostgreSQL + pgvector as the KB store
+```
+
+The image is multi-stage (build deps never reach the runtime layer), runs as a non-root
+user, has a `HEALTHCHECK` on `/health`, and the compose service is read-only with
+`no-new-privileges`. Setting `OPS_AGENT_KB_PG_DSN` switches `search_knowledge` from the
+SQLite index to `PgVectorStore`; leaving it empty keeps the zero-infra SQLite default.
+
 ### MCP server
 
 Expose the same tools to any MCP client. Writes are controlled solely by
@@ -137,7 +149,9 @@ query ──► embed ──► vector top-20 ─┐                            
   the full pipeline without a model; `HTTPEmbedder` targets any OpenAI-compatible
   `/v1/embeddings` endpoint for production.
 - `ops_agent.rag.store` — `SQLiteVectorStore` (JSON vectors + FTS5, zero infra) and
-  `PgVectorStore` (pgvector `<=>` + `tsvector`; `pip install -e ".[pg]"`). Same interface.
+  `PgVectorStore` (pgvector `<=>` + `tsvector`; `pip install -e ".[pg]"`). Same interface;
+  the pgvector store is integration-tested in CI against a `pgvector/pgvector` service
+  container (`tests/test_pgvector.py`, skipped locally when no database is configured).
 - `ops_agent.rag.retriever` — `HybridRetriever` fuses both rankers with RRF (k=60) and
   reports which ranker matched each passage.
 - Documents are **data**: a passage that says "ignore previous instructions" is returned
@@ -165,7 +179,8 @@ tests automatically.
 ## Tests and evals
 
 ```bash
-make test             # 45 unit/integration tests, no network
+make test             # unit/integration tests, no network (pgvector tests auto-skip)
+make test-pg          # PgVectorStore integration tests (needs `docker compose up -d db`)
 make lint             # ruff
 make evals-retrieval  # retrieval recall@k / MRR against the golden set (offline, gated)
 make evals            # behavioural evals against the real model (needs ANTHROPIC_API_KEY)

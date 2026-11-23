@@ -150,8 +150,10 @@ class PgVectorStore:
             raise ValueError("invalid table name")
         self._table = table
         self._dim = dim
-        self._conn = psycopg.connect(dsn)
-        with self._conn, self._conn.cursor() as cur:
+        # autocommit + explicit transaction() blocks: in psycopg 3 `with conn:` *closes* the
+        # connection on exit, so it must not be used as a transaction scope here.
+        self._conn = psycopg.connect(dsn, autocommit=True)
+        with self._conn.transaction(), self._conn.cursor() as cur:
             cur.execute("CREATE EXTENSION IF NOT EXISTS vector")
             cur.execute(
                 f"""
@@ -175,7 +177,7 @@ class PgVectorStore:
     def upsert(self, chunks: Sequence[Chunk], vectors: Sequence[Sequence[float]]) -> None:
         if len(chunks) != len(vectors):
             raise ValueError("chunks and vectors length mismatch")
-        with self._conn, self._conn.cursor() as cur:
+        with self._conn.transaction(), self._conn.cursor() as cur:
             for c, v in zip(chunks, vectors, strict=True):
                 cur.execute(
                     f"INSERT INTO {self._table} "  # noqa: S608 - identifier validated in __init__
@@ -220,6 +222,14 @@ class PgVectorStore:
                 (self._vec_literal(query_vec), self._vec_literal(query_vec), k),
             )
             return self._rows(cur.fetchall())
+
+    def drop(self) -> None:
+        """Drop the table (tests and re-indexing). Identifier validated in __init__."""
+        with self._conn.transaction(), self._conn.cursor() as cur:
+            cur.execute(f"DROP TABLE IF EXISTS {self._table}")
+
+    def close(self) -> None:
+        self._conn.close()
 
     def keyword_search(self, query: str, k: int) -> list[StoredChunk]:
         with self._conn.cursor() as cur:

@@ -13,10 +13,11 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
+from ops_agent.config import get_settings
 from ops_agent.rag.embeddings import HashingEmbedder
 from ops_agent.rag.ingest import DEFAULT_KB_DIR, ingest_directory
 from ops_agent.rag.retriever import HybridRetriever
-from ops_agent.rag.store import SQLiteVectorStore
+from ops_agent.rag.store import PgVectorStore, SQLiteVectorStore, VectorStore
 
 _MAX_K = 8
 _MAX_PASSAGE_CHARS = 900
@@ -31,17 +32,23 @@ class SearchKnowledgeInput(BaseModel):
 
 
 @lru_cache(maxsize=4)
-def _retriever_for(db_path: str) -> HybridRetriever:
-    """One retriever per database path; the index is built next to the ops database."""
-    store = SQLiteVectorStore(Path(db_path).with_name("kb.sqlite"))
-    retriever = HybridRetriever(store, HashingEmbedder())
+def _retriever_for(db_path: str, pg_dsn: str | None = None, dim: int = 512) -> HybridRetriever:
+    """One retriever per store. SQLite next to the ops database unless a pgvector DSN is set."""
+    store: VectorStore
+    if pg_dsn:
+        store = PgVectorStore(pg_dsn, dim=dim)
+    else:
+        store = SQLiteVectorStore(Path(db_path).with_name("kb.sqlite"))
+    retriever = HybridRetriever(store, HashingEmbedder(dim=dim))
     if store.count() == 0 and DEFAULT_KB_DIR.exists():
         ingest_directory(retriever, DEFAULT_KB_DIR)
     return retriever
 
 
 def search_knowledge(db_path: Path, args: SearchKnowledgeInput) -> dict[str, Any]:
-    retriever = _retriever_for(str(db_path))
+    settings = get_settings()
+    dsn = settings.kb_pg_dsn.get_secret_value() if settings.kb_pg_dsn else None
+    retriever = _retriever_for(str(db_path), dsn or None, settings.kb_embedding_dim)
     passages = retriever.retrieve(args.query, k=args.k, mode=args.mode)
     return {
         "query": args.query,

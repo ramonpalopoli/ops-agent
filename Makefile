@@ -1,10 +1,13 @@
-.PHONY: install test lint evals evals-retrieval api mcp
+.PHONY: install test test-pg lint evals evals-retrieval api mcp docker
 
 install:
 	pip install -e ".[dev]"
 
 test:
 	pytest -q
+
+test-pg:
+	OPS_AGENT_TEST_PG_DSN=postgresql://ops:ops@localhost:5432/ops pytest -m pgvector -v -rs
 
 lint:
 	ruff check src tests evals && ruff format --check src tests evals
@@ -20,3 +23,6 @@ api:
 
 mcp:
 	ops-agent-mcp
+
+docker:
+	docker compose up --build

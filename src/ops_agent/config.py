@@ -32,6 +32,10 @@ class Settings(BaseSettings):
     # --- Data ------------------------------------------------------------
     db_path: Path = Path("data/ops.db")
     audit_log_path: Path = Path("data/audit.jsonl")
+    # Knowledge-base store. Empty -> SQLite next to the ops database (zero infra). Set to a
+    # PostgreSQL DSN (postgresql://user:pass@host:5432/db) to use pgvector instead.
+    kb_pg_dsn: SecretStr | None = None
+    kb_embedding_dim: int = Field(default=512, ge=16, le=4096)
 
     # --- Safety ----------------------------------------------------------
     # Mutating tools (anything that writes) are disabled unless the caller opts in

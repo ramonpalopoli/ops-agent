@@ -131,3 +131,31 @@ def test_retrieval_golden_set_recall(retriever):
         for c in golden
     )
     assert hits / len(golden) >= 0.85
+
+
+def test_knowledge_tool_uses_pgvector_when_dsn_configured(monkeypatch, tmp_path):
+    """Store selection is config-driven: a DSN switches the tool to `PgVectorStore`."""
+    from ops_agent.config import Settings
+    from ops_agent.tools import knowledge
+
+    created: dict = {}
+
+    class FakePg(SQLiteVectorStore):
+        def __init__(self, dsn: str, dim: int) -> None:
+            created.update(dsn=dsn, dim=dim)
+            super().__init__(":memory:")
+
+    settings = Settings(
+        kb_pg_dsn="postgresql://u:p@db:5432/ops", kb_embedding_dim=128, _env_file=None
+    )
+    monkeypatch.setattr(knowledge, "PgVectorStore", FakePg)
+    monkeypatch.setattr(knowledge, "get_settings", lambda: settings)
+    knowledge._retriever_for.cache_clear()
+    try:
+        out = knowledge.search_knowledge(
+            tmp_path / "ops.db", knowledge.SearchKnowledgeInput(query="prazo de repasse")
+        )
+    finally:
+        knowledge._retriever_for.cache_clear()
+    assert created == {"dsn": "postgresql://u:p@db:5432/ops", "dim": 128}
+    assert out["count"] > 0

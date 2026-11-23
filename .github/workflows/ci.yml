@@ -32,3 +32,53 @@ jobs:
         run: python evals/run_retrieval_evals.py --min-recall 0.85
       - name: Dependency audit
         run: pip-audit --strict || true   # informational until pinned requirements are added
+
+  pgvector:
+    # Integration tests for PgVectorStore against a real PostgreSQL + pgvector service.
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: ops
+          POSTGRES_PASSWORD: ops
+          POSTGRES_DB: ops
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ops -d ops"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      OPS_AGENT_TEST_PG_DSN: postgresql://ops:ops@localhost:5432/ops
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install
+        run: pip install -e ".[dev,pg]"
+      - name: pgvector integration tests
+        # -rs lists skips; the grep fails the job if the database was not reached.
+        run: |
+          pytest -m pgvector -v -rs | tee pg.log
+          ! grep -q "SKIPPED" pg.log
+
+  docker:
+    # The image builds and its healthcheck endpoint answers.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build image
+        run: docker build -t ops-agent:ci .
+      - name: Smoke test /health
+        run: |
+          docker run -d --name ops -p 8000:8000 ops-agent:ci
+          for i in $(seq 1 30); do
+            curl -fsS http://127.0.0.1:8000/health && exit 0
+            sleep 1
+          done
+          docker logs ops
+          exit 1
