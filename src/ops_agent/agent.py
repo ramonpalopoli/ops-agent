@@ -87,7 +87,7 @@ class Agent:
         self.llm = llm
         self.registry = registry or build_registry()
         self.db_path = db_path or self.settings.db_path
-        self.audit = audit or AuditLog(self.settings.audit_log_path)
+        self.audit = audit or AuditLog.from_settings(self.settings)
         self.pricing = pricing or PricingTable.from_file(self.settings.pricing_path)
         # Overridable so evals can compare prompt variants; the guardrails live in code.
         self.system_prompt = system_prompt or SYSTEM_PROMPT

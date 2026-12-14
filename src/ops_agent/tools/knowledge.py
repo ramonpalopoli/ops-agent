@@ -14,7 +14,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field
 
 from ops_agent.config import get_settings
-from ops_agent.rag.embeddings import HashingEmbedder
+from ops_agent.rag.embeddings import BedrockEmbedder, Embedder, HashingEmbedder
 from ops_agent.rag.ingest import DEFAULT_KB_DIR, ingest_directory
 from ops_agent.rag.retriever import HybridRetriever
 from ops_agent.rag.store import PgVectorStore, SQLiteVectorStore, VectorStore
@@ -31,15 +31,30 @@ class SearchKnowledgeInput(BaseModel):
     )
 
 
+def _embedder(kind: str, dim: int) -> Embedder:
+    if kind == "bedrock":
+        s = get_settings()
+        return BedrockEmbedder(
+            dim=dim,
+            model_id=s.kb_bedrock_embedding_model,
+            region=s.aws_region,
+            profile=s.aws_profile,
+        )
+    return HashingEmbedder(dim=dim)
+
+
 @lru_cache(maxsize=4)
-def _retriever_for(db_path: str, pg_dsn: str | None = None, dim: int = 512) -> HybridRetriever:
+def _retriever_for(
+    db_path: str, pg_dsn: str | None = None, dim: int = 512, embedder: str = "hashing"
+) -> HybridRetriever:
     """One retriever per store. SQLite next to the ops database unless a pgvector DSN is set."""
     store: VectorStore
     if pg_dsn:
         store = PgVectorStore(pg_dsn, dim=dim)
     else:
-        store = SQLiteVectorStore(Path(db_path).with_name("kb.sqlite"))
-    retriever = HybridRetriever(store, HashingEmbedder(dim=dim))
+        name = "kb.sqlite" if embedder == "hashing" else f"kb-{embedder}.sqlite"
+        store = SQLiteVectorStore(Path(db_path).with_name(name))
+    retriever = HybridRetriever(store, _embedder(embedder, dim))
     if store.count() == 0 and DEFAULT_KB_DIR.exists():
         ingest_directory(retriever, DEFAULT_KB_DIR)
     return retriever
@@ -48,7 +63,9 @@ def _retriever_for(db_path: str, pg_dsn: str | None = None, dim: int = 512) -> H
 def search_knowledge(db_path: Path, args: SearchKnowledgeInput) -> dict[str, Any]:
     settings = get_settings()
     dsn = settings.kb_pg_dsn.get_secret_value() if settings.kb_pg_dsn else None
-    retriever = _retriever_for(str(db_path), dsn or None, settings.kb_embedding_dim)
+    retriever = _retriever_for(
+        str(db_path), dsn or None, settings.kb_embedding_dim, settings.kb_embedder
+    )
     passages = retriever.retrieve(args.query, k=args.k, mode=args.mode)
     return {
         "query": args.query,

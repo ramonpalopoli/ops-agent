@@ -1,0 +1,5 @@
+region            = "us-east-1"
+claude_model_id   = "us.anthropic.<model id from the Bedrock console>"
+budget_email      = "you@example.com"
+github_repository = "<owner>/ops-agent"
+# image_tag is set by the deploy workflow (or by hand after the first push)
