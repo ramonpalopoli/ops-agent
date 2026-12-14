@@ -4,13 +4,13 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ops-agent"
-version = "0.3.0"
+version = "0.4.0"
 description = "An LLM agent that turns natural-language requests into audited, permission-gated actions on business systems — via Anthropic tool use and MCP."
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }
 authors = [{ name = "Ramon Palopoli" }]
-keywords = ["ai-agent", "llm", "tool-use", "mcp", "rag", "pgvector", "anthropic", "fastapi", "revops", "bedrock", "vertex-ai", "llmops"]
+keywords = ["ai-agent", "llm", "tool-use", "mcp", "rag", "pgvector", "anthropic", "fastapi", "revops", "bedrock", "vertex-ai", "llmops", "aws-lambda", "terraform"]
 classifiers = [
   "Programming Language :: Python :: 3",
   "License :: OSI Approved :: MIT License",
@@ -48,7 +48,7 @@ select = ["E", "F", "I", "B", "UP", "S"]
 # S101: assert is expected in tests; S608: no string-built SQL exists but ruff flags f-strings near SQL keywords
 # B008: FastAPI's Depends() in defaults is the idiomatic pattern
 ignore = ["B008"]
-per-file-ignores = { "tests/*" = ["S101", "E501"], "evals/*" = ["S101"] }
+per-file-ignores = { "tests/*" = ["S101", "E501", "S106"], "evals/*" = ["S101"] }
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

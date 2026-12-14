@@ -11,7 +11,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field, SecretStr, field_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -51,10 +51,19 @@ class Settings(BaseSettings):
     # --- Data ------------------------------------------------------------
     db_path: Path = Path("data/ops.db")
     audit_log_path: Path = Path("data/audit.jsonl")
+    # Durable copy of every audit line in S3 (one object per event). On AWS Lambda the local
+    # file lives in /tmp and disappears with the container, so S3 is the record of truth.
+    audit_s3_bucket: str | None = None
+    audit_s3_prefix: str = "audit/"
     # Knowledge-base store. Empty -> SQLite next to the ops database (zero infra). Set to a
     # PostgreSQL DSN (postgresql://user:pass@host:5432/db) to use pgvector instead.
     kb_pg_dsn: SecretStr | None = None
     kb_embedding_dim: int = Field(default=512, ge=16, le=4096)
+    # "hashing" = offline feature hashing (tests, CI, zero cost); "bedrock" = Amazon Titan
+    # Text Embeddings V2 (dim must be 256, 512 or 1024). Each embedder gets its own SQLite
+    # file, so switching never mixes vectors from two models.
+    kb_embedder: Literal["hashing", "bedrock"] = "hashing"
+    kb_bedrock_embedding_model: str = "amazon.titan-embed-text-v2:0"
 
     # --- LLMOps ------------------------------------------------------------
     # USD-per-million-token prices, as data. Missing file -> costs recorded as null.
@@ -69,6 +78,9 @@ class Settings(BaseSettings):
     # Bearer token for the HTTP API. Required when serving; compared with a
     # timing-safe function (CWE-208). Minimum length enforced to avoid weak tokens.
     api_token: SecretStr | None = None
+    # Alternative to api_token for cloud deployments: name of an SSM SecureString parameter
+    # read once at startup, so the secret never sits in Lambda env vars or Terraform state.
+    api_token_ssm_parameter: str | None = None
     api_token_min_length: int = 32
     max_message_chars: int = Field(default=4000, ge=1, le=20000)
 
@@ -79,6 +91,12 @@ class Settings(BaseSettings):
             return None
         return value
 
+    @model_validator(mode="after")
+    def _check_embedder_dim(self) -> Settings:
+        if self.kb_embedder == "bedrock" and self.kb_embedding_dim not in (256, 512, 1024):
+            raise ValueError("kb_embedder=bedrock needs kb_embedding_dim of 256, 512 or 1024")
+        return self
+
     def require_api_key(self) -> str:
         if self.anthropic_api_key is None or not self.anthropic_api_key.get_secret_value():
             raise RuntimeError(
@@ -88,6 +106,8 @@ class Settings(BaseSettings):
 
     def require_api_token(self) -> str:
         token = self.api_token.get_secret_value() if self.api_token else ""
+        if not token and self.api_token_ssm_parameter:
+            token = _ssm_secret(self.api_token_ssm_parameter, self.aws_region, self.aws_profile)
         if len(token) < self.api_token_min_length:
             raise RuntimeError(
                 f"OPS_AGENT_API_TOKEN must be set and at least {self.api_token_min_length} "
@@ -95,6 +115,18 @@ class Settings(BaseSettings):
                 "print(secrets.token_urlsafe(48))')."
             )
         return token
+
+
+@lru_cache(maxsize=4)
+def _ssm_secret(name: str, region: str | None, profile: str | None) -> str:
+    """Read an SSM SecureString once per process. Errors stay generic (CWE-209)."""
+    from ops_agent.rag.embeddings import bedrock_client
+
+    try:
+        resp = bedrock_client("ssm", region, profile).get_parameter(Name=name, WithDecryption=True)
+    except Exception as exc:  # noqa: BLE001 - boto3 raises many types; fail secure on all
+        raise RuntimeError("could not read the API token from SSM Parameter Store") from exc
+    return str(resp["Parameter"]["Value"])
 
 
 @lru_cache(maxsize=1)

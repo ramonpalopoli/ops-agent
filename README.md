@@ -172,6 +172,20 @@ rejects. Provider selection is covered by offline tests
 calls a cloud API. Pricing on Bedrock/Vertex differs from the first-party list: put your
 negotiated rates in the pricing file.
 
+## Deploy on AWS (Lambda + Bedrock + S3)
+
+`deploy/aws/` runs the same app serverless, with no code fork:
+- a Lambda container image fronted by the Lambda Web Adapter;
+- Claude and Titan Text Embeddings V2 on Bedrock (`OPS_AGENT_KB_EMBEDDER=bedrock`);
+- every audit line mirrored to a private, versioned S3 bucket (`OPS_AGENT_AUDIT_S3_BUCKET`);
+- the API token read from SSM Parameter Store (`OPS_AGENT_API_TOKEN_SSM_PARAMETER`);
+- a least-privilege IAM role, an AWS Budget alert, and a GitHub OIDC deploy workflow with no stored keys.
+
+Terraform, step-by-step instructions and expected cost are in
+[`deploy/aws/README.md`](deploy/aws/README.md). The AWS pieces are covered by offline tests
+(`tests/test_aws.py`) with fake boto3 clients, and CI validates the Terraform and builds the
+Lambda image.
+
 ## Usage, latency and cost (LLMOps)
 
 Every `Agent.run()` appends one `kind: "run"` record to the audit log: input/output and
@@ -318,7 +332,7 @@ src/ops_agent/
   cli.py            # ops-agent CLI
   config.py         # pydantic-settings, validated at startup
   db.py             # SQLite schema + synthetic seed
-  audit.py          # JSONL audit log with PII redaction
+  audit.py          # JSONL audit log with PII redaction (+ optional S3 mirror)
   evaluation.py     # scenario checks, A/B runner, judges, Markdown report
   rag/              # chunking, embeddings, SQLite/pgvector stores, hybrid retriever
   tools/
@@ -330,6 +344,7 @@ config/pricing.json # USD per million tokens, per model (data, not code)
 tests/              # pytest, offline (pgvector integration tests auto-skip)
 evals/              # behavioural scenarios, A/B runner, retrieval evals
 Dockerfile, docker-compose.yml
+deploy/aws/         # Lambda image, Terraform (ECR, Lambda, S3, IAM, budget, GitHub OIDC)
 ```
 
 ## Roadmap

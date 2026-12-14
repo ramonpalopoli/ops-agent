@@ -1,0 +1,36 @@
+# syntax=docker/dockerfile:1
+# AWS Lambda image: the same FastAPI app, fronted by the AWS Lambda Web Adapter extension,
+# which turns Lambda invocations into plain HTTP requests on port 8000. No code change.
+# Build from the repo root:  docker build -f deploy/aws/Dockerfile.lambda -t ops-agent:lambda .
+
+FROM python:3.12-slim AS builder
+ENV PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1
+WORKDIR /build
+RUN python -m venv /opt/venv
+ENV PATH="/opt/venv/bin:$PATH"
+COPY pyproject.toml README.md LICENSE ./
+COPY src ./src
+# `bedrock` brings boto3 (Bedrock, S3, SSM) and the Anthropic Bedrock client.
+RUN pip install ".[bedrock]"
+
+FROM python:3.12-slim AS runtime
+# Pinned extension version; update deliberately.
+COPY --from=public.ecr.aws/awsguru/aws-lambda-adapter:0.9.1 /lambda-adapter /opt/extensions/lambda-adapter
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PATH="/opt/venv/bin:$PATH" \
+    AWS_LWA_PORT=8000 \
+    AWS_LWA_READINESS_CHECK_PATH=/health \
+    # Lambda's filesystem is read-only except /tmp: runtime data goes there, the durable
+    # audit trail goes to S3 (OPS_AGENT_AUDIT_S3_BUCKET).
+    OPS_AGENT_DB_PATH=/tmp/ops.db \
+    OPS_AGENT_AUDIT_LOG_PATH=/tmp/audit.jsonl \
+    OPS_AGENT_KB_DIR=/app/knowledge \
+    OPS_AGENT_PRICING_PATH=/app/config/pricing.json
+WORKDIR /app
+COPY --from=builder /opt/venv /opt/venv
+COPY knowledge ./knowledge
+COPY config ./config
+# Lambda runs the container as a non-root user with a read-only root filesystem.
+EXPOSE 8000
+CMD ["uvicorn", "ops_agent.api:app", "--host", "0.0.0.0", "--port", "8000"]

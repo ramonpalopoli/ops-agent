@@ -85,3 +85,28 @@ jobs:
           done
           docker logs ops
           exit 1
+
+  lambda-image:
+    # The Lambda variant of the image builds (Web Adapter + bedrock extra).
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build Lambda image
+        run: docker build -f deploy/aws/Dockerfile.lambda -t ops-agent:lambda .
+      - name: Import check
+        run: docker run --rm --entrypoint python ops-agent:lambda -c "import boto3, ops_agent.api"
+
+  terraform:
+    # Formatting and static validation of the AWS stack; no credentials, no apply.
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: deploy/aws/terraform
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.9.8"
+      - run: terraform fmt -check -diff
+      - run: terraform init -backend=false
+      - run: terraform validate
